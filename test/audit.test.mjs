@@ -90,3 +90,22 @@ test('auditUrl fails closed with score 0 and grade ERR on network error', async 
   assert.equal(res.grade, 'ERR');
   assert.ok(res.issues[0].includes('ECONNREFUSED'));
 });
+
+test('parseHtmlSeoSignals parses minified unquoted HTML attributes (Docusaurus/Next.js)', () => {
+  const html = `<!doctype html><html><head>
+    <title data-rh=true>Apify Documentation</title>
+    <meta data-rh=true name=description content="Build reliable web scrapers and AI agents on Apify Cloud with zero infrastructure overhead."/>
+    <meta data-rh=true property=og:title content="Apify Documentation"/>
+    <meta data-rh=true property=og:description content="Apify platform docs"/>
+    <link data-rh=true rel=canonical href=https://docs.apify.com/ />
+    <script type=application/ld+json>{"@type":"TechArticle"}</script>
+  </head><body><h1 class=hero>Apify Documentation</h1></body></html>`;
+  const seo = parseHtmlSeoSignals(html);
+  assert.equal(seo.title, 'Apify Documentation');
+  assert.equal(seo.description, 'Build reliable web scrapers and AI agents on Apify Cloud with zero infrastructure overhead.');
+  assert.equal(seo.ogTitle, 'Apify Documentation');
+  assert.equal(seo.ogDescription, 'Apify platform docs');
+  assert.equal(seo.canonical, 'https://docs.apify.com/');
+  assert.deepEqual(seo.jsonLdTypes, ['TechArticle']);
+  assert.equal(seo.h1Count, 1);
+});

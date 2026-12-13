@@ -1,6 +1,6 @@
 {
   "name": "llms-txt-geo-audit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Free zero-dependency CLI to audit any website for llms.txt, 6 AI search crawlers (GPTBot, ClaudeBot, PerplexityBot, OAI-SearchBot, Google-Extended, Applebot-Extended), sitemap.xml, JSON-LD schema, and technical SEO — with CI exit codes (--min-score) and JSON output.",
   "type": "module",
   "bin": {

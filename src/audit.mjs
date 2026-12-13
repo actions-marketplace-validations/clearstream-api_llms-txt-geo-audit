@@ -86,38 +86,60 @@ function robotsPatternMatches(pattern, targetPath) {
   return re.test(targetPath);
 }
 
+function parseTagAttributes(tag) {
+  const attrs = {};
+  const attrRe = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  // Skip the opening tag name itself (<meta, <link, <script)
+  const body = tag.replace(/^<\s*[a-zA-Z0-9_-]+\b/, '').replace(/\s*\/?>\s*$/, '');
+  for (const m of body.matchAll(attrRe)) {
+    const k = m[1].toLowerCase();
+    const v = m[2] ?? m[3] ?? m[4] ?? '';
+    attrs[k] = decodeBasicEntities(v.trim());
+  }
+  return attrs;
+}
+
 export function parseHtmlSeoSignals(html) {
   const safe = String(html || '');
-  const titleMatch = safe.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const titleMatch = safe.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch ? decodeBasicEntities(titleMatch[1].replace(/\s+/g, ' ').trim()) : '';
 
-  const getMeta = (attrName, attrVal) => {
-    const re = new RegExp(
-      `<meta\\b[^>]*${attrName}=["']${attrVal}["'][^>]*content=["']([^"']*)["']|<meta\\b[^>]*content=["']([^"']*)["'][^>]*${attrName}=["']${attrVal}["']`,
-      'i',
-    );
-    const m = safe.match(re);
-    return m ? decodeBasicEntities((m[1] ?? m[2] ?? '').trim()) : '';
-  };
+  let description = '';
+  let robotsMeta = '';
+  let ogTitle = '';
+  let ogDescription = '';
 
-  const description = getMeta('name', 'description');
-  const robotsMeta = getMeta('name', 'robots').toLowerCase();
-  const ogTitle = getMeta('property', 'og:title');
-  const ogDescription = getMeta('property', 'og:description');
+  for (const m of safe.matchAll(/<meta\b[^>]*>/gi)) {
+    const attrs = parseTagAttributes(m[0]);
+    const name = (attrs.name || '').toLowerCase();
+    const prop = (attrs.property || '').toLowerCase();
+    const content = attrs.content || '';
+    if (!description && name === 'description' && content) description = content;
+    if (!robotsMeta && name === 'robots' && content) robotsMeta = content.toLowerCase();
+    if (!ogTitle && prop === 'og:title' && content) ogTitle = content;
+    if (!ogDescription && prop === 'og:description' && content) ogDescription = content;
+  }
 
-  const canonMatch =
-    safe.match(/<link\b[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["']/i) ||
-    safe.match(/<link\b[^>]*href=["']([^"']+)["'][^>]*rel=["']canonical["']/i);
-  const canonical = canonMatch ? canonMatch[1].trim() : '';
+  let canonical = '';
+  for (const m of safe.matchAll(/<link\b[^>]*>/gi)) {
+    const attrs = parseTagAttributes(m[0]);
+    const relTokens = (attrs.rel || '').toLowerCase().split(/\s+/);
+    if (relTokens.includes('canonical') && attrs.href) {
+      canonical = attrs.href;
+      break;
+    }
+  }
 
   const h1Matches = [...safe.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) =>
     m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
   );
 
   const jsonLdTypes = [];
-  for (const m of safe.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+  for (const m of safe.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    const attrs = parseTagAttributes(`<script ${m[1]}>`);
+    if ((attrs.type || '').toLowerCase() !== 'application/ld+json') continue;
     try {
-      const parsed = JSON.parse(m[1].trim());
+      const parsed = JSON.parse(m[2].trim());
       collectSchemaTypes(parsed, jsonLdTypes);
     } catch {
       // Ignore malformed JSON-LD blocks; noted via zero types if none valid
@@ -292,13 +314,13 @@ export function scoreAudit({ pageStatus, pageError, seo, robotsExists, bots, llm
   };
 }
 
-async function safeFetchText(url, fetchImpl, timeoutMs = 12000) {
+async function safeFetchText(url, fetchImpl, timeoutMs = 12000, accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5') {
   try {
     const res = await fetchImpl(url, {
       redirect: 'follow',
       headers: {
         'User-Agent': 'llms-txt-geo-audit/1.0 (+https://github.com/clearstream-api/llms-txt-geo-audit)',
-        Accept: 'text/html,text/plain,application/xml,*/*;q=0.8',
+        Accept: accept,
       },
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -319,11 +341,11 @@ export async function auditUrl(rawUrl, options = {}) {
   const timeoutMs = Number(options.timeoutMs ?? 12000);
 
   const [pageRes, robotsRes, llmsRes, llmsFullRes, sitemapRes] = await Promise.all([
-    safeFetchText(u.toString(), fetchImpl, timeoutMs),
-    safeFetchText(`${origin}/robots.txt`, fetchImpl, timeoutMs),
-    safeFetchText(`${origin}/llms.txt`, fetchImpl, timeoutMs),
-    safeFetchText(`${origin}/llms-full.txt`, fetchImpl, timeoutMs),
-    safeFetchText(`${origin}/sitemap.xml`, fetchImpl, timeoutMs),
+    safeFetchText(u.toString(), fetchImpl, timeoutMs, 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5'),
+    safeFetchText(`${origin}/robots.txt`, fetchImpl, timeoutMs, 'text/plain,*/*;q=0.5'),
+    safeFetchText(`${origin}/llms.txt`, fetchImpl, timeoutMs, 'text/markdown,text/plain,*/*;q=0.5'),
+    safeFetchText(`${origin}/llms-full.txt`, fetchImpl, timeoutMs, 'text/markdown,text/plain,*/*;q=0.5'),
+    safeFetchText(`${origin}/sitemap.xml`, fetchImpl, timeoutMs, 'application/xml,text/xml,*/*;q=0.5'),
   ]);
 
   const isTextLike = (r) => r.ok && r.bytes > 0 && !r.contentType.includes('text/html') && !/^\s*<!doctype html/i.test(r.text.slice(0, 120));
