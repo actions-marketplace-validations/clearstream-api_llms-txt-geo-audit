@@ -1,5 +1,5 @@
 name: 'AI Search (GEO), llms.txt & Technical SEO Audit'
-description: 'Audit any URL or full sitemap for /llms.txt, 6 AI crawlers (GPTBot, ClaudeBot, PerplexityBot), JSON-LD & SEO with CI score gate.'
+description: 'Audit any URL or sitemap for /llms.txt, 6 AI crawlers (GPTBot, ClaudeBot, PerplexityBot), JSON-LD & SEO in CI.'
 author: 'ClearStream (@clearstream-api)'
 branding:
   icon: 'search'
