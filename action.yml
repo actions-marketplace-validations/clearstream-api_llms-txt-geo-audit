@@ -1,0 +1,85 @@
+name: 'AI Search (GEO), llms.txt & Technical SEO Audit'
+description: 'Audit any URL or full sitemap for /llms.txt, 6 AI crawlers (GPTBot, ClaudeBot, PerplexityBot), JSON-LD & SEO with CI score gate.'
+author: 'ClearStream (@clearstream-api)'
+branding:
+  icon: 'search'
+  color: 'blue'
+inputs:
+  url:
+    description: 'Target URL to audit (e.g. https://example.com)'
+    required: true
+  min-score:
+    description: 'Fail the workflow if the GEO/SEO score (0-100) is below this threshold (0 disables gate)'
+    required: false
+    default: '75'
+  apify-token:
+    description: 'Optional Apify API token ($5/mo free credit) to run bulk 500-URL sitemap SEO/GEO audits via clearstream/seo-technical-audit-ai-api ($3.90/1k)'
+    required: false
+    default: ''
+  bulk-urls:
+    description: 'Optional comma-separated URLs for bulk Apify audit mode when apify-token is provided'
+    required: false
+    default: ''
+outputs:
+  score:
+    description: 'Numeric GEO + Technical SEO score (0-100)'
+    value: ${{ steps.audit.outputs.score }}
+  grade:
+    description: 'Letter grade (A+ to F)'
+    value: ${{ steps.audit.outputs.grade }}
+  llms-txt:
+    description: 'Whether /llms.txt was found (true/false)'
+    value: ${{ steps.audit.outputs.llms_txt }}
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Node.js 20
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - id: audit
+      name: Run llms-txt-geo-audit
+      shell: bash
+      env:
+        TARGET_URL: ${{ inputs.url }}
+        MIN_SCORE: ${{ inputs.min-score }}
+        APIFY_TOKEN: ${{ inputs.apify-token }}
+        BULK_URLS: ${{ inputs.bulk-urls }}
+      run: |
+        set -euo pipefail
+        if [ -n "$APIFY_TOKEN" ] && [ -n "$BULK_URLS" ]; then
+          echo "Running bulk Apify SEO & AI-Search Audit via clearstream/seo-technical-audit-ai-api..."
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const urls = process.env.BULK_URLS.split(",").map(s => s.trim()).filter(Boolean);
+            const res = await fetch("https://api.apify.com/v2/acts/clearstream~seo-technical-audit-ai-api/run-sync-get-dataset-items?token=" + encodeURIComponent(process.env.APIFY_TOKEN), {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ urls, checkDomainFiles: true, followRedirects: true }),
+            });
+            if (!res.ok) { console.error("Apify HTTP", res.status); process.exit(1); }
+            const items = await res.json();
+            const avg = Math.round(items.reduce((a, b) => a + Number(b.seoScore || 0), 0) / Math.max(1, items.length));
+            const grade = avg >= 95 ? "A+" : avg >= 88 ? "A" : avg >= 80 ? "B" : avg >= 70 ? "C" : avg >= 60 ? "D" : "F";
+            const anyLlms = items.some(it => Boolean(it.llmsTxtPresent));
+            console.log(`Bulk audited ${items.length} URLs | Average SEO score: ${avg}/100 (${grade})`);
+            for (const it of items) console.log(`  [${it.letterGrade || "?"}] ${it.seoScore}/100 AI:${it.aiReadinessScore}/100 llms.txt=${it.llmsTxtPresent} ${it.url}`);
+            if (process.env.GITHUB_OUTPUT) {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `score=${avg}\ngrade=${grade}\nllms_txt=${anyLlms}\n`);
+            }
+            if (avg < Number(process.env.MIN_SCORE || 0)) process.exit(1);
+          '
+        else
+          OUT=$(node "${{ github.action_path }}/bin/llms-txt-geo-audit.mjs" "$TARGET_URL" --json)
+          echo "$OUT"
+          SCORE=$(node -e 'const d=JSON.parse(process.argv[1]); console.log(d.score ?? 0)' "$OUT")
+          GRADE=$(node -e 'const d=JSON.parse(process.argv[1]); console.log(d.grade ?? "F")' "$OUT")
+          LLMS=$(node -e 'const d=JSON.parse(process.argv[1]); console.log(Boolean(d.domainFiles?.llmsTxt?.exists))' "$OUT")
+          echo "score=$SCORE" >> "$GITHUB_OUTPUT"
+          echo "grade=$GRADE" >> "$GITHUB_OUTPUT"
+          echo "llms_txt=$LLMS" >> "$GITHUB_OUTPUT"
+          if [ "$SCORE" -lt "${MIN_SCORE:-0}" ]; then
+            echo "::error::GEO/SEO score $SCORE is below minimum threshold $MIN_SCORE for $TARGET_URL"
+            exit 1
+          fi
+        fi

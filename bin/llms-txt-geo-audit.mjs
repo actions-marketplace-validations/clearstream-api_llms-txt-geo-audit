@@ -2,7 +2,7 @@
 import { auditUrl, AI_BOTS } from '../src/audit.mjs';
 
 function printHelp() {
-  console.log(`llms-txt-geo-audit v1.0.0 — Free AI Search (GEO), llms.txt & Technical SEO Auditor
+  console.log(`llms-txt-geo-audit v1.1.0 — Free AI Search (GEO), llms.txt & Technical SEO Auditor
 
 Usage:
   npx llms-txt-geo-audit <url> [--json] [--min-score <0-100>]

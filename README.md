@@ -8,7 +8,20 @@ Free, zero-dependency, **zero-API-key** CLI to audit any website's **AI Search (
 npx llms-txt-geo-audit https://stripe.com
 ```
 
-### JSON Output & GitHub Actions CI Gate
+### GitHub Action (Free PR & Deploy CI Gate)
+
+```yaml
+- name: Audit AI Search (GEO), llms.txt & Technical SEO
+  uses: clearstream-api/llms-txt-geo-audit@v1
+  with:
+    url: https://example.com
+    min-score: '80'
+    # Optional: pass APIFY_TOKEN ($5/mo free credit) + comma-separated bulk-urls to audit up to 500 URLs at $3.90/1k
+    # apify-token: ${{ secrets.APIFY_TOKEN }}
+    # bulk-urls: https://example.com,https://example.com/pricing,https://example.com/docs
+```
+
+### JSON Output & CLI CI Gate
 
 ```bash
 # Machine-readable JSON output
